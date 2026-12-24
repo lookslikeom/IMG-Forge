@@ -1,0 +1,3 @@
+# Keep Windows launchers in CRLF on checkout and normalize them in Git.
+*.bat text eol=crlf
+*.jar binary

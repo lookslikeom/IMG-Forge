@@ -1,0 +1,5 @@
+# Keeps local Gradle and Kotlin build output out of Git.
+
+.gradle/
+.kotlin/
+build/

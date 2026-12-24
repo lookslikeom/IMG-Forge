@@ -1,0 +1,12 @@
+CREATE TABLE members (
+    id UUID PRIMARY KEY,
+    handle VARCHAR(100) NOT NULL UNIQUE,
+    display_name VARCHAR(200) NOT NULL,
+    email VARCHAR(255) UNIQUE,
+    channel_i_id VARCHAR(255) UNIQUE,
+    avatar_url TEXT NOT NULL DEFAULT '',
+    kind VARCHAR(16) NOT NULL CHECK (kind IN ('HUMAN', 'BOT')),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('PENDING', 'ACTIVE', 'DEACTIVATED', 'GRADUATED')),
+    version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

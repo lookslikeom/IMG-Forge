@@ -1,0 +1,8 @@
+# Lists Tracker’s Python dependencies for Django, PostgreSQL, gRPC, JWT verification and RabbitMQ.
+
+Django>=5.2.8,<5.3
+psycopg[binary]>=3.3,<4
+grpcio==1.86.1
+grpcio-tools==1.86.1
+PyJWT[crypto]>=2.10,<3
+pika>=1.5,<2

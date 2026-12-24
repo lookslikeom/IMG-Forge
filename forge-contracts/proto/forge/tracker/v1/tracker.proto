@@ -1,0 +1,196 @@
+// Defines project and task operations shared by Tracker, the Gateway and the MCP service.
+
+syntax = "proto3";
+
+package forge.tracker.v1;
+
+message TaskSummary {
+  string task_id = 1;
+  string key = 2;
+  string title = 3;
+  string state = 4;
+  string priority = 5;
+  string type = 6;
+  optional string assignee_id = 7;
+  optional string due_date = 8;
+  uint64 version = 9;
+  uint32 number = 10;
+  repeated string label_ids = 11;
+}
+
+message Comment {
+  string comment_id = 1;
+  string author_id = 2;
+  string body_md = 3;
+  string visibility = 4;
+  string created_at = 5;
+  string url = 6;
+}
+
+message TimelineEntry {
+  string entry_id = 1;
+  string kind = 2;
+  string actor_id = 3;
+  string occurred_at = 4;
+  string source_url = 5;
+  string details_json = 6;
+  string correlation_id = 7;
+}
+
+message PullRequest {
+  string repo = 1;
+  uint32 number = 2;
+  string url = 3;
+  string head_sha = 4;
+  string state = 5;
+}
+
+message TaskDetail {
+  TaskSummary task = 1;
+  string project_id = 2;
+  string description_md = 3;
+  string acceptance_criteria_md = 4;
+  repeated Comment comments = 5;
+  repeated TimelineEntry timeline = 6;
+  optional PullRequest pull_request = 7;
+  optional string assignee_name = 8;
+  optional string creator_id = 9;
+}
+
+// A caller can identify a task by UUID or by a readable key such as CHK-142.
+message GetTaskRequest {
+  oneof task_ref {
+    string task_id = 1;
+    string task_key = 2;
+  }
+}
+
+message ListTasksRequest {
+  oneof project_ref {
+    string project_id = 1;
+    string project_key = 2;
+  }
+  optional string state = 3;
+  optional string assignee_id = 4;
+  optional string label_id = 5;
+  optional string cursor = 6;
+  bool mine = 7;
+}
+
+message ListTasksResponse {
+  repeated TaskSummary tasks = 1;
+  optional string next_cursor = 2;
+}
+
+message CreateTaskRequest {
+  oneof project_ref {
+    string project_id = 1;
+    string project_key = 2;
+  }
+  string title = 3;
+  string type = 4;
+  optional string due_date = 5;
+  optional string description_md = 6;
+  optional string acceptance_criteria_md = 7;
+  optional string priority = 8;
+  repeated string label_ids = 9;
+}
+
+// A mentor can submit several changes together with one version check.
+message LabelSet {
+  repeated string ids = 1;
+}
+
+message TaskChanges {
+  optional string state = 1;
+  optional string priority = 2;
+  optional string assignee_id = 3;
+  optional string handoff_note = 4;
+  LabelSet labels = 5;
+}
+
+message UpdateTaskRequest {
+  oneof task_ref {
+    string task_id = 1;
+    string task_key = 2;
+  }
+  oneof patch {
+    string due_date = 3;
+    string assignee_id = 4;
+    bool clear_assignee = 5;
+    TaskChanges changes = 7;
+  }
+  optional uint64 expected_version = 6;
+}
+
+message MoveTaskRequest {
+  oneof task_ref {
+    string task_id = 1;
+    string task_key = 2;
+  }
+  string state = 3;
+  optional uint64 expected_version = 4;
+}
+
+message TaskMutation {
+  TaskDetail task = 1;
+  optional string handoff_id = 2;
+}
+
+message ListProjectsRequest {
+  optional string cursor = 1;
+}
+
+message Project {
+  string key = 1;
+  string name = 2;
+  string status = 3;
+  string project_id = 4;
+}
+
+message ListProjectsResponse {
+  repeated Project projects = 1;
+  optional string next_cursor = 2;
+}
+
+message SearchTasksRequest {
+  string query = 1;
+  optional string project_key = 2;
+  optional string cursor = 3;
+}
+
+message SearchMatch {
+  string task_key = 1;
+  string title = 2;
+  string snippet = 3;
+}
+
+message SearchTasksResponse {
+  repeated SearchMatch matches = 1;
+  optional string next_cursor = 2;
+}
+
+message AddCommentRequest {
+  string task_key = 1;
+  string body_md = 2;
+  string visibility = 3;
+}
+
+message HandoffRequest {
+  string task_key = 1;
+  string assignee_id = 2;
+  string note = 3;
+  optional uint64 expected_version = 4;
+}
+
+service TrackerService {
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  rpc SearchTasks(SearchTasksRequest) returns (SearchTasksResponse);
+  rpc AddComment(AddCommentRequest) returns (Comment);
+  rpc Handoff(HandoffRequest) returns (TaskMutation);
+  rpc GetTask(GetTaskRequest) returns (TaskDetail);
+  rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
+  rpc CreateTask(CreateTaskRequest) returns (TaskDetail);
+  rpc UpdateTask(UpdateTaskRequest) returns (TaskMutation);
+  rpc MoveTask(MoveTaskRequest) returns (TaskDetail);
+}

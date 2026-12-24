@@ -1,0 +1,81 @@
+// Define member profiles, public cards, verification keys and the scoped credential exchange.
+
+syntax = "proto3";
+
+package forge.identity.v1;
+
+option java_multiple_files = true;
+option java_package = "forge.identity.v1";
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_ADMIN = 1;
+  ROLE_MENTOR = 2;
+  ROLE_DEVELOPER = 3;
+}
+
+enum MemberKind {
+  MEMBER_KIND_UNSPECIFIED = 0;
+  MEMBER_KIND_HUMAN = 1;
+  MEMBER_KIND_BOT = 2;
+}
+
+enum MemberStatus {
+  MEMBER_STATUS_UNSPECIFIED = 0;
+  MEMBER_STATUS_PENDING = 1;
+  MEMBER_STATUS_ACTIVE = 2;
+  MEMBER_STATUS_DEACTIVATED = 3;
+  MEMBER_STATUS_GRADUATED = 4;
+}
+
+message Member {
+  MemberCard card = 1;
+  optional string email = 2;
+  optional string channel_i_id = 3;
+  repeated Role platform_roles = 4;
+}
+
+// Other services can display this profile without receiving email or sign-in details.
+message MemberCard {
+  string member_id = 1; // UUID
+  string handle = 2;
+  string display_name = 3;
+  string avatar_url = 4;
+  MemberKind kind = 5;
+  MemberStatus status = 6;
+  uint64 version = 7;
+}
+
+message BatchGetMembersRequest {
+  repeated string member_ids = 1;
+}
+
+message BatchGetMembersResponse {
+  repeated MemberCard cards = 1;
+  repeated string missing_ids = 2;
+}
+
+message GetSigningKeysRequest {}
+
+message GetSigningKeysResponse {
+  string public_jwks = 1;
+}
+
+// The MCP service exchanges a personal credential for a short-lived scoped token.
+message ExchangeCredentialRequest {
+  string credential = 1;
+  repeated string requested_scopes = 2;
+}
+
+message AccessToken {
+  string access_token = 1;
+  int64 expires_at = 2;
+  repeated string scopes = 3;
+  string member_id = 4;
+}
+
+service IdentityService {
+  rpc ExchangeCredential(ExchangeCredentialRequest) returns (AccessToken);
+  rpc BatchGetMembers(BatchGetMembersRequest) returns (BatchGetMembersResponse);
+  rpc GetSigningKeys(GetSigningKeysRequest) returns (GetSigningKeysResponse);
+}
