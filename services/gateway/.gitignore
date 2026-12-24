@@ -1,0 +1,5 @@
+# Keeps downloaded packages, generated types and compiled JavaScript out of Git.
+
+node_modules/
+dist/
+src/generated/

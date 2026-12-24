@@ -1,0 +1,23 @@
+{
+  "name": "forge-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "prebuild": "proto-loader-gen-types --grpcLib=@grpc/grpc-js --keepCase --longs=String --arrays --defaults --importFileExtension=.js --outDir=src/generated ../../forge-contracts/proto/forge/tracker/v1/tracker.proto"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
+    "fastify": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}
