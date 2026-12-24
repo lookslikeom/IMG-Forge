@@ -1,0 +1,64 @@
+<!doctype html>
+<!-- Show the connection command and configuration locally without storing a personal token. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+  <title>Connect Claude Code to IMG Forge</title>
+  <style>
+    body { margin: 5vh auto; width: min(90%, 48rem); color: #172f3b; font: 1rem/1.55 system-ui; }
+    h1 { font-size: 1.9rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
+    pre { background: #eff5f4; padding: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    input { display: block; width: 100%; padding: .65rem; box-sizing: border-box; font: inherit; }
+    button { background: #11564f; color: white; padding: .7rem 1rem; border: 0; margin-top: .8rem; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Connect Claude Code to Forge</h1>
+    <p>Use a mentor’s personal access token. For a local setup, start the Gateway on port 3000.</p>
+    <label for="pat">Personal access token</label>
+    <input id="pat" type="password" autocomplete="off" spellcheck="false">
+    <button id="show">Show connection details</button>
+    <button id="clear">Clear token</button>
+    <p id="notice" role="status"></p>
+    <h2>Terminal command</h2>
+    <pre id="command"></pre>
+    <h2>Project configuration</h2>
+    <p>Use this in your local <code>.mcp.json</code>. Keep the token in your shell environment.</p>
+    <pre id="config"></pre>
+  </main>
+  <script>
+    const endpoint = "http://127.0.0.1:3000/mcp";
+    const pat = document.getElementById("pat");
+    const command = document.getElementById("command");
+    const notice = document.getElementById("notice");
+    const config = { mcpServers: { forge: {
+      type: "http", url: endpoint, headers: { Authorization: "Bearer ${FORGE_MCP_PAT}" }
+    } } };
+    document.getElementById("config").textContent = JSON.stringify(config, null, 2);
+    function clear() {
+      pat.value = "";
+      notice.textContent = "";
+      command.textContent = 'claude mcp add --transport http forge ' + endpoint +
+        ' --header "Authorization: Bearer $FORGE_MCP_PAT"';
+    }
+    document.getElementById("show").onclick = () => {
+      const token = pat.value.trim();
+      if (!/^forge_pat_[A-Za-z0-9_-]{43}$/.test(token)) {
+        clear();
+        notice.textContent = "Enter a valid Forge personal access token.";
+        return;
+      }
+      command.textContent = 'claude mcp add --transport http forge ' + endpoint +
+        ' --header "Authorization: Bearer ' + token + '"';
+      notice.textContent = "This command contains your secret. Keep it private and clear it when finished.";
+      pat.value = "";
+    };
+    document.getElementById("clear").onclick = clear;
+    window.addEventListener("pagehide", clear);
+    clear();
+  </script>
+</body>
+</html>

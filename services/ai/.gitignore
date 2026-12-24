@@ -1,0 +1,4 @@
+# Keep downloaded packages and generated output outside the repository.
+node_modules/
+dist/
+src/generated/

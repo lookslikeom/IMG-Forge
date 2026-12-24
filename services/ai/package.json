@@ -1,0 +1,26 @@
+{
+  "name": "forge-ai",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prebuild": "proto-loader-gen-types --grpcLib=@grpc/grpc-js --keepCase --longs=String --arrays --defaults --importFileExtension=.js --outDir=src/generated ../../forge-contracts/proto/forge/tracker/v1/tracker.proto ../../forge-contracts/proto/forge/identity/v1/identity.proto",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "typescript": "^5.9.3"
+  }
+}
