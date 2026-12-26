@@ -22,22 +22,40 @@ class SigningKeysUnavailable(TokenVerificationError):
 
 
 class SigningKeyCache:
+    REFRESH_SECONDS = 300
+    MAX_KEY_AGE_SECONDS = 1800
+    RETRY_SECONDS = 5
+
     def __init__(self):
         self._keys = {}
         self._expires_at = 0
+        self._usable_until = 0
         self._refresh_after = 0
+        self._retry_after = 0
         self._lock = threading.Lock()
 
     def get(self, key_id):
         with self._lock:
             now = time.monotonic()
-            # Refresh expired keys. Limit refreshes for unknown IDs to avoid repeated network calls.
-            if now >= self._expires_at or (
-                key_id not in self._keys and now >= self._refresh_after
-            ):
-                self._refresh()
-
             key = self._keys.get(key_id)
+            refresh_due = now >= self._expires_at or (
+                key is None and now >= self._refresh_after
+            )
+            if refresh_due and now >= self._retry_after:
+                try:
+                    self._refresh()
+                except grpc.RpcError as error:
+                    # Only a temporary outage permits reuse. A failed fetch never extends key lifetime.
+                    if error.code() not in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED):
+                        raise SigningKeysUnavailable("Identity key request failed.") from error
+                    now = time.monotonic()
+                    self._retry_after = now + self.RETRY_SECONDS
+                else:
+                    key = self._keys.get(key_id)
+                    now = time.monotonic()
+
+            if self._retry_after and (key is None or now >= self._usable_until):
+                raise SigningKeysUnavailable("No usable cached Identity signing key.")
             if key is None:
                 raise TokenVerificationError("Unknown Identity signing key.")
             return key
@@ -62,13 +80,15 @@ class SigningKeyCache:
 
             if not keys:
                 raise ValueError("Identity returned no usable public keys")
-        except (grpc.RpcError, PyJWTError, ValueError, TypeError, KeyError, AttributeError) as error:
+        except (PyJWTError, ValueError, TypeError, KeyError, AttributeError) as error:
             raise SigningKeysUnavailable("Could not retrieve valid Identity signing keys.") from error
 
         self._keys = keys
         now = time.monotonic()
-        self._expires_at = now + 300
-        self._refresh_after = now + 5
+        self._expires_at = now + self.REFRESH_SECONDS
+        self._usable_until = now + self.MAX_KEY_AGE_SECONDS
+        self._refresh_after = now + self.RETRY_SECONDS
+        self._retry_after = 0
 
 
 _signing_keys = SigningKeyCache()
