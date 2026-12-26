@@ -1,4 +1,4 @@
-# Tests recovery after a consumer crashes between committing a member update and acknowledging it.
+# Tests malformed deliveries and recovery after a crash between commit and acknowledgement.
 
 import os
 import signal
@@ -6,11 +6,13 @@ import subprocess
 import sys
 import time
 from io import StringIO
+from threading import Timer
 from unittest import skipUnless
 from unittest.mock import patch
 from uuid import uuid4
 
 import pika
+from pika.adapters.thread_safe_connection import Channel
 from django.core.management import call_command
 from django.db import connection
 from django.test import TransactionTestCase
@@ -38,6 +40,74 @@ def crash_consumer(queue):
 
 @skipUnless(os.environ.get("FORGE_EVENT_TEST") == "1", "Requires a local RabbitMQ broker")
 class EventReliabilityTest(TransactionTestCase):
+    def test_bad_message_then_valid_update(self):
+        url = "amqp://127.0.0.1:5672/%2F"
+        broker = pika.Connection(pika.URLParameters(url))
+        self.addCleanup(broker.close)
+        channel = broker.channel()
+        queue = f"forge.test.members.{uuid4()}"
+        invalid = f"{queue}.invalid"
+        channel.queue_declare(queue=queue, durable=True)
+        self.addCleanup(channel.queue_delete, queue)
+        self.addCleanup(channel.queue_delete, invalid)
+        exchange = f"{queue}.events"
+        channel.exchange_declare(exchange=exchange, exchange_type="topic", auto_delete=True)
+        channel.queue_bind(queue=queue, exchange=exchange, routing_key="member.updated")
+        card = identity_pb2.MemberCard(
+            member_id=str(uuid4()), handle="sample", display_name="Test Member",
+            kind=identity_pb2.MEMBER_KIND_HUMAN, status=identity_pb2.MEMBER_STATUS_ACTIVE, version=3,
+        )
+        event = EventEnvelope(
+            event_id=str(uuid4()), event_type="member.updated", schema_version=1,
+            subject_id=card.member_id, correlation_id=str(uuid4()),
+        )
+        event.payload.Pack(card)
+        bad = b"\xff"
+        for body in (bad, event.SerializeToString()):
+            channel.basic_publish(exchange=exchange, routing_key="member.updated", body=body)
+        self.assertEqual(channel.queue_declare(queue=queue, passive=True).method.message_count, 2)
+        print(f"RabbitMQ: {queue} has 2 ready (malformed, valid)", flush=True)
+
+        # Run the normal listener until both acknowledgements arrive, then stop it cleanly.
+        command = consume_member_events.Command()
+        command.queue_name = queue
+        output = StringIO()
+        finished = consume_member_events.Event()
+        ack = Channel.basic_ack
+        deliveries = []
+
+        def stop_after_two(channel, delivery_tag, **options):
+            ack(channel, delivery_tag, **options)
+            deliveries.append(delivery_tag)
+            if len(deliveries) == 2:
+                finished.set()
+
+        timeout = Timer(10, finished.set)
+        self.addCleanup(timeout.cancel)
+        timeout.start()
+        with (
+            patch.dict(os.environ, {"RABBITMQ_URL": url}),
+            patch.object(consume_member_events, "Event", return_value=finished),
+            patch.object(Channel, "basic_ack", stop_after_two),
+        ):
+            call_command(command, stdout=output)
+        print(output.getvalue(), end="")
+        self.assertEqual(deliveries, [1, 2])
+        ready = channel.queue_declare(queue=queue, passive=True).method.message_count
+        quarantined = channel.queue_declare(queue=invalid, passive=True).method.message_count
+        self.assertEqual((ready, quarantined), (0, 1))
+        _, properties, body = channel.basic_get(queue=invalid, auto_ack=True)
+        self.assertEqual(body, bad)
+        self.assertEqual(properties.headers["original_routing_key"], "member.updated")
+        print(f"RabbitMQ: ready={ready}, quarantined={quarantined}, original bytes={body!r}")
+        saved = MemberCache.objects.get()
+        processed = ProcessedEvent.objects.get()
+        self.assertEqual((str(saved.member_id), saved.display_name, saved.version),
+                         (card.member_id, card.display_name, card.version))
+        self.assertEqual(str(processed.event_id), event.event_id)
+        print(f"PostgreSQL: member_cache={saved.member_id}, {saved.display_name}, v{saved.version}; "
+              f"processed_event={processed.event_id}")
+
     def wait_for_delivery(self, channel, queue):
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:

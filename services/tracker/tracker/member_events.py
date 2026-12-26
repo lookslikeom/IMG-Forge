@@ -20,6 +20,12 @@ def decode_member_update(body):
         raise ValueError("Expected a MemberCard matching the event subject.")
     if not card.handle or not card.display_name or not 0 < card.version < 2**63:
         raise ValueError("Invalid member profile.")
+    if len(card.handle) > 100 or len(card.display_name) > 200:
+        raise ValueError("Member profile exceeds the cache field limits.")
+    if any("\x00" in text for text in (card.handle, card.display_name, card.avatar_url)):
+        raise ValueError("Member profile contains invalid text.")
+    if card.kind not in MemberKind.values() or card.status not in MemberStatus.values():
+        raise ValueError("Unknown member kind or status.")
     if not card.kind or not card.status:
         raise ValueError("Missing member kind or status.")
     UUID(card.member_id)

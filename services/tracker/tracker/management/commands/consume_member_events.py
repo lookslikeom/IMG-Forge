@@ -1,4 +1,4 @@
-# Listens for profile changes and acknowledges each delivery after the database transaction commits.
+# Saves member updates or quarantines malformed messages before acknowledging each delivery.
 
 import os
 from threading import Event
@@ -6,8 +6,27 @@ from threading import Event
 import pika
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connections
+from google.protobuf.message import DecodeError
 
 from tracker.member_events import apply_member_event, decode_member_update
+
+
+def quarantine_message(url, queue, method, properties, body, error):
+    # Keep the shared queue declaration compatible with Identity. Confirm the copy before ACK.
+    parameters = pika.URLParameters(url)
+    parameters.blocked_connection_timeout = 5
+    with pika.BlockingConnection(parameters) as publisher:
+        channel = publisher.channel()
+        channel.queue_declare(queue=queue, durable=True)
+        channel.confirm_delivery()
+        channel.basic_publish(
+            exchange="", routing_key=queue, body=body, mandatory=True,
+            properties=pika.BasicProperties(
+                delivery_mode=2, message_id=properties.message_id,
+                correlation_id=properties.correlation_id,
+                headers={"reason": str(error), "original_routing_key": method.routing_key},
+            ),
+        )
 
 
 class Command(BaseCommand):
@@ -24,9 +43,15 @@ class Command(BaseCommand):
         def handle_member_event(channel, method, properties, body):
             nonlocal failure
             try:
-                if method.routing_key != "member.updated":
-                    raise ValueError("Unexpected routing key.")
-                event_id, card = decode_member_update(body)
+                try:
+                    if method.routing_key != "member.updated":
+                        raise ValueError("Unexpected routing key.")
+                    event_id, card = decode_member_update(body)
+                except (DecodeError, ValueError) as error:
+                    quarantine_message(url, quarantine_queue, method, properties, body, error)
+                    channel.basic_ack(delivery_tag=method.delivery_tag)
+                    self.stdout.write(f"Quarantined delivery {method.delivery_tag} in {quarantine_queue}: {error}")
+                    return
                 self.stdout.write(f"Received {event_id}, redelivered={method.redelivered}")
                 # The transaction commits before we acknowledge this delivery on its channel.
                 outcome = apply_member_event(event_id, card)
@@ -45,6 +70,7 @@ class Command(BaseCommand):
         connection = pika.Connection(pika.URLParameters(url))
         try:
             channel = connection.channel()
+            quarantine_queue = f"{self.queue_name}.invalid"
             # A fresh install can start the consumer before Identity publishes its first event.
             if self.queue_name == "forge.tracker.members":
                 channel.exchange_declare(exchange="forge.events", exchange_type="topic", durable=True)
