@@ -16,4 +16,4 @@ These four sketches use the same example task, `CHK-142`.
 
 ## Review timeline
 
-![Review timeline showing Om's submission, PR linking, CI, Claude review and Ronit's approval](assets/review-timeline.png)
+![Review timeline showing Om's submission, PR linking, CI, AI review and Ronit's approval](assets/review-timeline.png)

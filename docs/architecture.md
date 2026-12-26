@@ -2,10 +2,10 @@
 
 | Service | Stack | Responsibility |
 | --- | --- | --- |
-| Identity | Kotlin, Spring Boot 3 and Spring Security | Owns Member and Role, signs tokens and publishes member changes. |
-| Tracker | Python, Django 5.2, DRF and grpcio | Owns projects, memberships, milestones, tasks, handoffs, comments, inbox notices and task history. |
+| Identity | Kotlin, Spring Boot 4.2.1 and Spring Security | Owns Member and Role, signs tokens and publishes member changes. |
+| Tracker | Python, Django 5.2 views and grpcio | Owns projects, memberships, milestones, tasks, handoffs, comments, inbox notices and task history. |
 | Chat | Go, grpc-go and WebSockets | Owns channels, messages and read markers. Keeps presence and typing in memory. |
-| AI, MCP & Agents | TypeScript, Node.js 22 LTS | Hosts MCP with the TypeScript SDK, runs agents through the Anthropic SDK and keeps their logs. |
+| AI, MCP & Agents | TypeScript, Node.js 22 LTS | Hosts MCP with the TypeScript SDK and records agent and tool calls. GitHub Actions runs PR reviews using GitHub Models. |
 | API Gateway | TypeScript and Fastify | Handles Channel i OAuth, browser requests, MCP routing and GitHub webhooks. |
 | Frontend | React and TypeScript | An SPA for projects, tasks and chat with keyboard navigation. |
 

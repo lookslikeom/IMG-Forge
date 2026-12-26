@@ -36,4 +36,4 @@ flowchart TB
     queue -.-> edge
 ```
 
-Tracker and Chat use Identity gRPC for member cache misses and backfill. Chat calls Tracker for project and task access. AI calls Identity for scoped tokens, Tracker for task data and Chat to post standups. The [communication reference](../communication.md#grpc-calls) lists those calls. The outbound GitHub App call comes from Tracker's worker. GitHub Actions runs the Claude PR review.
+Tracker and Chat use Identity gRPC for member cache misses and backfill. Chat calls Tracker for project and task access. AI calls Identity for scoped tokens, Tracker for task data and Chat to post standups. The [communication reference](../communication.md#grpc-calls) lists those calls. The outbound GitHub App call comes from Tracker's worker. GitHub Actions runs the PR review using GitHub Models.
