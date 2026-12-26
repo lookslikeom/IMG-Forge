@@ -90,15 +90,21 @@ export function registerTrackerRoutes(app: FastifyInstance) {
     forward(request, reply, async (auth, id) => {
       const body = request.body;
       if (!isObject(body)) return reply.code(400).send({ error: "Expected a JSON object." });
-      // Separate the optional version check from the single field being changed.
+      // A handoff changes the assignee and records the note in one operation.
       const { expected_version, ...patch } = body;
       if (expected_version !== undefined &&
           (typeof expected_version !== "number" || !Number.isSafeInteger(expected_version) || expected_version < 1)) {
         return reply.code(400).send({ error: "expected_version must be a positive integer." });
       }
       const target = { task_key: request.params.taskKey, expected_version };
+      if (Object.keys(patch).length === 2 && typeof patch.assignee_id === "string" &&
+          typeof patch.handoff_note === "string") {
+        const result = await client.updateTask({
+          ...target, changes: { assignee_id: patch.assignee_id, handoff_note: patch.handoff_note },
+        }, auth, id);
+        return result.task;
+      }
       if (Object.keys(patch).length === 1) {
-        // State changes use MoveTask. Assignment and due dates use UpdateTask.
         if (typeof patch.state === "string") {
           return client.moveTask({ ...target, state: patch.state }, auth, id);
         }
@@ -115,7 +121,7 @@ export function registerTrackerRoutes(app: FastifyInstance) {
           return result.task;
         }
       }
-      return reply.code(400).send({ error: "Send one of state, due_date, or assignee_id." });
+      return reply.code(400).send({ error: "Send state, due_date, assignee_id with handoff_note, or a null assignee_id." });
     })
   );
 }

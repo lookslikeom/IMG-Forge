@@ -223,8 +223,11 @@ def update_task(claims, payload, task_key=None, task_id=None, expected_version=N
         raise TaskError("ABORTED", "Task version has changed. Read it again before updating.")
     if "handoff_note" in payload and "assignee_id" not in payload:
         raise TaskError("INVALID_ARGUMENT", "A handoff needs an assignee.")
-    if "assignee_id" in payload and "mcp_scopes" in claims and "handoff_note" not in payload:
+    # Every new assignment is a handoff, regardless of the caller's transport.
+    if payload.get("assignee_id") is not None and "handoff_note" not in payload:
         raise TaskError("INVALID_ARGUMENT", "A handoff note is required.")
+    if "handoff_note" in payload:
+        note = _text(payload["handoff_note"], "handoff note", required=True)
 
     changes = {}
     if "state" in payload:
@@ -245,7 +248,6 @@ def update_task(claims, payload, task_key=None, task_id=None, expected_version=N
     if "assignee_id" in payload:
         changes["assignee_id"] = _validate_assignee(task, payload["assignee_id"], developer_only="handoff_note" in payload)
     if "handoff_note" in payload:
-        note = _text(payload["handoff_note"], "handoff note", required=True)
         if changes["assignee_id"] is None or changes["assignee_id"] == task.assignee_id:
             raise TaskError("FAILED_PRECONDITION", "Choose a new developer for the handoff.")
 

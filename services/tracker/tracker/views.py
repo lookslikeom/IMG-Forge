@@ -52,10 +52,10 @@ def task_detail(request, project_key, number):
     try:
         if request.method == "PATCH":
             payload = _read_json(request)
-            if not isinstance(payload, dict) or len(payload) != 1 or payload.keys() - {
-                "state", "assignee_id", "due_date"
-            }:
-                raise TaskError("INVALID_ARGUMENT", "Send one of due_date, assignee_id, or state.")
+            if not isinstance(payload, dict) or payload.keys() not in (
+                {"state"}, {"due_date"}, {"assignee_id"}, {"assignee_id", "handoff_note"},
+            ):
+                raise TaskError("INVALID_ARGUMENT", "Send state, due_date, assignee_id with handoff_note, or a null assignee_id.")
             task = update_task(request.auth_claims, payload, task_key=task_key)
         else:
             task = get_task(request.auth_claims, task_key=task_key)
