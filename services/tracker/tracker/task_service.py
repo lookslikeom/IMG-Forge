@@ -31,6 +31,12 @@ STATE_TRANSITIONS = {
 }
 
 
+def _require_editable(task):
+    # Check the stored state while holding the row lock, before any writes or notifications.
+    if task.state in (Task.State.DONE, Task.State.CANCELLED):
+        raise TaskError("FAILED_PRECONDITION", f"Cannot edit a {task.state} task.")
+
+
 def _parse_due_date(value):
     try:
         parsed_date = date.fromisoformat(value)
@@ -219,6 +225,7 @@ def update_task(claims, payload, task_key=None, task_id=None, expected_version=N
         raise TaskError("INVALID_ARGUMENT", "Send one of due_date, assignee_id, or state.")
     if payload.keys() != {"state"} and not can_manage_tasks(claims, task.project):
         raise TaskError("PERMISSION_DENIED", "Only a project Mentor or Admin may edit task details.")
+    _require_editable(task)
     if expected_version is not None and expected_version != task.version:
         raise TaskError("ABORTED", "Task version has changed. Read it again before updating.")
     if "handoff_note" in payload and "assignee_id" not in payload:
@@ -290,6 +297,7 @@ def add_comment(claims, task_key, body, visibility):
         visibility == "internal" or str(task.assignee_id) != claims["sub"]
     ):
         raise TaskError("PERMISSION_DENIED", "You cannot comment on this task.")
+    _require_editable(task)
     comment = Comment.objects.create(
         task=task, author_id=claims["sub"], visibility=visibility,
         body_md=_text(body, "comment", required=True),
