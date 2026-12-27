@@ -107,6 +107,26 @@ java -jar build/libs/identity-0.0.1-SNAPSHOT.jar --spring.profiles.active=manage
 
 ## Verification
 
+### Claude Desktop
+
+Claude Desktop connected to Forge through a local MCP adapter. Desktop sends tool calls to the adapter over standard input and output. The adapter reads the mentor PAT from a private file and forwards the calls over Streamable HTTP to the Gateway at `http://127.0.0.1:3000/mcp`.
+
+The desktop test listed Forge’s tools and ran three successful `get_task` calls as the Chakra mentor. The Claude Desktop server log showed the calls, and the corresponding rows in the `mcp_call` table in `agentlog_db` recorded `ok` for the mentor’s UUID. The audit table stores the tool and outcome without the task key or credential.
+
+To check a read from a connected desktop client, ask Claude to use Forge’s `get_task` tool to show the handoff note for an assigned task. Then check the most recent calls in the audit database. The example uses the seeded mentor’s UUID.
+
+```sql
+SELECT tool, result, correlation_id
+FROM mcp_call
+WHERE caller_id = '550e8400-e29b-41d4-a716-446655440002'
+ORDER BY recorded_at DESC
+LIMIT 3;
+```
+
+The SDK integration test below covers task creation, handoff, updates and comments separately.
+
+### Service tests
+
 Run `manage.py check` and `manage.py makemigrations --check --dry-run` in the Tracker environment. For the crash-recovery integration test, use `FORGE_EVENT_TEST=1 .venv/bin/python manage.py test` with a running local broker and permission to create a test database. The test uses an isolated queue and database.
 
 The [MCP integration test](../services/ai/tests/mentor.test.mjs) uses the official SDK client on the Gateway. It creates a new task in the selected project. Run it against a development project with a mentor, a read-only mentor credential and a developer credential. Generate separate PAT files with the command above, varying the scope and member. Supply their file paths through `FORGE_MENTOR_PAT_FILE`, `FORGE_READ_PAT_FILE` and `FORGE_DEVELOPER_PAT_FILE`. Set `FORGE_TEST_PROJECT` to the project key and `FORGE_TEST_DEVELOPER` to the developer UUID. Run `FORGE_MCP_TEST=1 npm test` in `services/ai`. The live tests are opt-in.
