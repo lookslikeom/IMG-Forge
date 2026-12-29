@@ -3,15 +3,30 @@
 import uuid
 
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class Project(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "Active"
+        ARCHIVED = "Archived"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     key = models.CharField(max_length=16, unique=True)
     name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    # Identity owns the project lead. Tracker stores only the member UUID.
+    lead_member_id = models.UUIDField(null=True, blank=True)
+    github_repo = models.CharField(max_length=255, null=True, blank=True)
+    status = models.CharField(max_length=16, choices=Status, default=Status.ACTIVE)
 
     class Meta:
         db_table = "projects"
+        constraints = [
+            models.UniqueConstraint(Lower("github_repo"), name="unique_project_github_repo"),
+            models.CheckConstraint(condition=models.Q(status__in=["Active", "Archived"]),
+                                   name="valid_project_status"),
+        ]
 
 
 class ProjectMembership(models.Model):

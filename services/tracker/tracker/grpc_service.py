@@ -157,7 +157,12 @@ class TrackerGrpcService(tracker_pb2_grpc.TrackerServiceServicer):
     def ListProjects(self, request, context, claims):
         response = tracker_pb2.ListProjectsResponse()
         for project in _page(manageable_projects(claims), request, response):
-            response.projects.add(key=project.key, name=project.name, project_id=str(project.id), status="Active")
+            item = response.projects.add(key=project.key, name=project.name, project_id=str(project.id),
+                                         status=project.status, description=project.description)
+            if project.github_repo:
+                item.github_repo = project.github_repo
+            if project.lead_member_id:
+                item.lead_member_id = str(project.lead_member_id)
         return response
 
     @authenticated_rpc

@@ -2,6 +2,15 @@
 
 import re
 
+from tracker.models import Project
+
+
+def find_project_by_repository(repository):
+    """Find the project associated with GitHub's owner/repository identifier."""
+    if not isinstance(repository, str) or not repository.strip():
+        return None
+    return Project.objects.filter(github_repo__iexact=repository.strip()).first()
+
 
 def find_task_keys(title, branch, project_key):
     pattern = re.compile(

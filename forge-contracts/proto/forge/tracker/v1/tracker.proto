@@ -146,6 +146,9 @@ message Project {
   string name = 2;
   string status = 3;
   string project_id = 4;
+  string description = 5;
+  optional string github_repo = 6;
+  optional string lead_member_id = 7;
 }
 
 message ListProjectsResponse {
