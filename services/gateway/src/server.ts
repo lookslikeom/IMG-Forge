@@ -4,6 +4,7 @@ import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { registerTrackerRoutes } from "./tracker_routes.js";
 import { registerMcpRoute } from "./mcp_route.js";
+import { registerGithubWebhookRoutes } from "./github_webhook.js";
 
 const app = Fastify({
   logger: true,
@@ -15,6 +16,7 @@ const app = Fastify({
 // Register the task routes before the server begins accepting requests.
 registerTrackerRoutes(app);
 registerMcpRoute(app);
+app.register(registerGithubWebhookRoutes);
 
 app.get("/health", async () => {
   return { status: "UP" };

@@ -1,0 +1,72 @@
+// Authenticates and inspects GitHub deliveries without performing task mutations.
+
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { FastifyInstance } from "fastify";
+
+export function verifyGithubSignature(body: Buffer, signature: unknown, secret: string): boolean {
+  // Reject malformed signatures before converting their hex digest to bytes.
+  if (typeof signature !== "string" || !/^sha256=[0-9a-f]{64}$/.test(signature)) {
+    return false;
+  }
+
+  const expected = createHmac("sha256", secret).update(body).digest();
+  const received = Buffer.from(signature.slice("sha256=".length), "hex");
+  return timingSafeEqual(expected, received);
+}
+
+export async function registerGithubWebhookRoutes(
+  app: FastifyInstance,
+  options: { webhookSecret?: string },
+) {
+  const secret = options.webhookSecret ?? process.env.GITHUB_WEBHOOK_SECRET;
+
+  // Preserve the original bytes inside this plugin for signature verification.
+  app.removeContentTypeParser("application/json");
+  app.addContentTypeParser("application/json", { parseAs: "buffer" }, (_request, body, done) => {
+    done(null, body);
+  });
+
+  app.post("/hooks/github", async (request, reply) => {
+    const event = request.headers["x-github-event"];
+    const deliveryId = request.headers["x-github-delivery"];
+
+    if (typeof event !== "string" || !event || typeof deliveryId !== "string" || !deliveryId) {
+      return reply.code(400).send({ error: "Missing GitHub event or delivery header." });
+    }
+
+    if (!Buffer.isBuffer(request.body)) {
+      return reply.code(400).send({ error: "Expected a JSON request body." });
+    }
+
+    // Fail closed if the webhook secret is missing and authenticate before parsing.
+    if (!secret) {
+      return reply.code(503).send({ error: "GitHub webhook is not configured." });
+    }
+
+    if (!verifyGithubSignature(request.body, request.headers["x-hub-signature-256"], secret)) {
+      return reply.code(401).send({ error: "Invalid GitHub webhook signature." });
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(request.body.toString("utf8"));
+    } catch {
+      return reply.code(400).send({ error: "Invalid JSON body." });
+    }
+
+    if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+      return reply.code(400).send({ error: "Expected a JSON object." });
+    }
+
+    const action = (payload as Record<string, unknown>).action;
+    const metadata = {
+      event,
+      delivery_id: deliveryId,
+      action: typeof action === "string" ? action : undefined,
+    };
+
+    // G06 will dispatch verified events and store pull request links.
+    request.log.info(metadata, "Received verified GitHub webhook");
+    return reply.code(200).send({ received: true, ...metadata });
+  });
+}

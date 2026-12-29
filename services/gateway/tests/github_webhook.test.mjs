@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import test from "node:test";
+import Fastify from "fastify";
+import { registerGithubWebhookRoutes, verifyGithubSignature } from "../dist/github_webhook.js";
+
+const secret = "local-test-secret";
+
+async function makeApp(t, webhookSecret = secret) {
+  const app = Fastify();
+  app.post("/normal", async (request) => ({ body: request.body }));
+  await app.register(registerGithubWebhookRoutes, { webhookSecret });
+  t.after(() => app.close());
+  return app;
+}
+
+function signedHeaders(payload) {
+  return {
+    "content-type": "application/json",
+    "x-github-event": "pull_request",
+    "x-github-delivery": "test-delivery-1",
+    "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}`,
+  };
+}
+
+test("matches GitHub's published HMAC test vector", () => {
+  assert.equal(verifyGithubSignature(
+    Buffer.from("Hello, World!"),
+    "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17",
+    "It's a Secret to Everybody",
+  ), true);
+});
+
+test("receives a signed event type, delivery ID, and action", async (t) => {
+  const app = await makeApp(t);
+  const payload = JSON.stringify({ action: "synchronize" });
+  const response = await app.inject({
+    method: "POST",
+    url: "/hooks/github",
+    headers: signedHeaders(payload),
+    payload,
+  });
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json(), {
+    received: true,
+    event: "pull_request",
+    delivery_id: "test-delivery-1",
+    action: "synchronize",
+  });
+});
+
+test("rejects a missing delivery header", async (t) => {
+  const app = await makeApp(t);
+  const headers = signedHeaders("{}");
+  delete headers["x-github-delivery"];
+  const response = await app.inject({
+    method: "POST",
+    url: "/hooks/github",
+    headers,
+    payload: "{}",
+  });
+  assert.equal(response.statusCode, 400);
+});
+
+test("rejects malformed JSON", async (t) => {
+  const app = await makeApp(t);
+  const response = await app.inject({
+    method: "POST",
+    url: "/hooks/github",
+    headers: signedHeaders("{"),
+    payload: "{",
+  });
+  assert.equal(response.statusCode, 400);
+});
+
+test("rejects a non-object JSON payload", async (t) => {
+  const app = await makeApp(t);
+  const response = await app.inject({
+    method: "POST",
+    url: "/hooks/github",
+    headers: signedHeaders("[]"),
+    payload: "[]",
+  });
+  assert.equal(response.statusCode, 400);
+});
+
+test("rejects an unsigned delivery", async (t) => {
+  const app = await makeApp(t);
+  const headers = signedHeaders("{}");
+  delete headers["x-hub-signature-256"];
+  const response = await app.inject({ method: "POST", url: "/hooks/github", headers, payload: "{}" });
+  assert.equal(response.statusCode, 401);
+});
+
+test("rejects a malformed signature", async (t) => {
+  const app = await makeApp(t);
+  const response = await app.inject({
+    method: "POST", url: "/hooks/github",
+    headers: { ...signedHeaders("{}"), "x-hub-signature-256": "sha256=abc" },
+    payload: "{}",
+  });
+  assert.equal(response.statusCode, 401);
+});
+
+test("rejects a payload changed after signing", async (t) => {
+  const app = await makeApp(t);
+  const response = await app.inject({
+    method: "POST", url: "/hooks/github",
+    headers: signedHeaders('{"title":"CHK-144"}'),
+    payload: '{"title":"CHK-145"}',
+  });
+  assert.equal(response.statusCode, 401);
+});
+
+test("rejects even a whitespace-only change to the original bytes", async (t) => {
+  const app = await makeApp(t);
+  const response = await app.inject({
+    method: "POST", url: "/hooks/github",
+    headers: signedHeaders('{"action":"opened"}'),
+    payload: '{ "action": "opened" }',
+  });
+  assert.equal(response.statusCode, 401);
+});
+
+test("fails closed when no webhook secret is configured", async (t) => {
+  const app = await makeApp(t, "");
+  const response = await app.inject({
+    method: "POST", url: "/hooks/github", headers: signedHeaders("{}"), payload: "{}",
+  });
+  assert.equal(response.statusCode, 503);
+});
+
+test("preserves ordinary JSON parsing outside the webhook plugin", async (t) => {
+  const app = await makeApp(t);
+  const response = await app.inject({
+    method: "POST",
+    url: "/normal",
+    headers: { "content-type": "application/json" },
+    payload: JSON.stringify({ title: "CHK-144" }),
+  });
+  assert.deepEqual(response.json(), { body: { title: "CHK-144" } });
+});
