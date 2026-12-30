@@ -168,6 +168,7 @@ class PullRequestLink(models.Model):
     url = models.URLField()
     head_sha = models.CharField(max_length=64)
     state = models.CharField(max_length=32)
+    github_updated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "pull_request_links"

@@ -18,6 +18,19 @@ message TaskEvent {
   bool approve_pr = 8;
 }
 
+// GitHub metadata authenticated by the Gateway and normalized for Tracker.
+message GithubPullRequestEvent {
+  string repo = 1;
+  uint32 pr_number = 2;
+  string title = 3;
+  string branch = 4;
+  string head_sha = 5;
+  string action = 6;
+  string url = 7;
+  string state = 8;
+  string updated_at = 9;
+}
+
 message EventEnvelope {
   // The event ID identifies one change. The correlation ID ties related changes to a request.
   string event_id = 1;

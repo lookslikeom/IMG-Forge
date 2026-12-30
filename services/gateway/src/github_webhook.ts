@@ -2,6 +2,9 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import {
+  normalizePullRequest, PR_ACTIONS, publishGithubPullRequest, type GithubPullRequestDelivery,
+} from "./github_events.js";
 
 export function verifyGithubSignature(body: Buffer, signature: unknown, secret: string): boolean {
   // Reject malformed signatures before converting their hex digest to bytes.
@@ -16,9 +19,10 @@ export function verifyGithubSignature(body: Buffer, signature: unknown, secret: 
 
 export async function registerGithubWebhookRoutes(
   app: FastifyInstance,
-  options: { webhookSecret?: string },
+  options: { webhookSecret?: string; publishPullRequest?: (delivery: GithubPullRequestDelivery) => Promise<void> },
 ) {
   const secret = options.webhookSecret ?? process.env.GITHUB_WEBHOOK_SECRET;
+  const publish = options.publishPullRequest ?? publishGithubPullRequest;
 
   // Preserve the original bytes inside this plugin for signature verification.
   app.removeContentTypeParser("application/json");
@@ -65,7 +69,21 @@ export async function registerGithubWebhookRoutes(
       action: typeof action === "string" ? action : undefined,
     };
 
-    // G06 will dispatch verified events and store pull request links.
+    if (event === "pull_request" && typeof action === "string" && PR_ACTIONS.has(action)) {
+      let delivery: GithubPullRequestDelivery;
+      try {
+        delivery = normalizePullRequest(deliveryId, payload);
+      } catch {
+        return reply.code(400).send({ error: "Invalid GitHub pull request payload." });
+      }
+      try {
+        await publish(delivery);
+      } catch {
+        request.log.error(metadata, "Could not publish GitHub pull request event");
+        return reply.code(503).send({ error: "GitHub event broker unavailable." });
+      }
+    }
+
     request.log.info(metadata, "Received verified GitHub webhook");
     return reply.code(200).send({ received: true, ...metadata });
   });

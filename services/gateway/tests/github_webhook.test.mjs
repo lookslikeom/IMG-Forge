@@ -5,11 +5,12 @@ import Fastify from "fastify";
 import { registerGithubWebhookRoutes, verifyGithubSignature } from "../dist/github_webhook.js";
 
 const secret = "local-test-secret";
+const deliveryId = "72d3162e-cc78-11e3-81ab-4c9367dc0958";
 
-async function makeApp(t, webhookSecret = secret) {
+async function makeApp(t, webhookSecret = secret, publishPullRequest = async () => {}) {
   const app = Fastify();
   app.post("/normal", async (request) => ({ body: request.body }));
-  await app.register(registerGithubWebhookRoutes, { webhookSecret });
+  await app.register(registerGithubWebhookRoutes, { webhookSecret, publishPullRequest });
   t.after(() => app.close());
   return app;
 }
@@ -18,7 +19,7 @@ function signedHeaders(payload) {
   return {
     "content-type": "application/json",
     "x-github-event": "pull_request",
-    "x-github-delivery": "test-delivery-1",
+    "x-github-delivery": deliveryId,
     "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}`,
   };
 }
@@ -31,9 +32,21 @@ test("matches GitHub's published HMAC test vector", () => {
   ), true);
 });
 
+function samplePullRequest() {
+  return {
+    action: "synchronize", repository: { full_name: "img/chakra" },
+    pull_request: {
+      number: 88, title: "CHK-144: Fix timetable", html_url: "https://github.com/img/chakra/pull/88",
+      draft: true, state: "open", updated_at: "2026-12-31T00:00:00Z",
+      head: { ref: "fix/chk-144-overlap", sha: "a".repeat(40) },
+    },
+  };
+}
+
 test("receives a signed event type, delivery ID, and action", async (t) => {
-  const app = await makeApp(t);
-  const payload = JSON.stringify({ action: "synchronize" });
+  const published = [];
+  const app = await makeApp(t, secret, async (delivery) => { published.push(delivery); });
+  const payload = JSON.stringify(samplePullRequest());
   const response = await app.inject({
     method: "POST",
     url: "/hooks/github",
@@ -44,9 +57,28 @@ test("receives a signed event type, delivery ID, and action", async (t) => {
   assert.deepEqual(response.json(), {
     received: true,
     event: "pull_request",
-    delivery_id: "test-delivery-1",
+    delivery_id: deliveryId,
     action: "synchronize",
   });
+  assert.deepEqual(published, [{
+    delivery_id: deliveryId, repo: "img/chakra", pr_number: 88, title: "CHK-144: Fix timetable",
+    branch: "fix/chk-144-overlap", head_sha: "a".repeat(40), action: "synchronize",
+    url: "https://github.com/img/chakra/pull/88", state: "draft", updated_at: "2026-12-31T00:00:00Z",
+  }]);
+});
+
+test("rejects malformed PR metadata without publishing", async (t) => {
+  const app = await makeApp(t, secret, async () => { assert.fail("Invalid event was published"); });
+  const payload = JSON.stringify({ action: "opened" });
+  const response = await app.inject({ method: "POST", url: "/hooks/github", headers: signedHeaders(payload), payload });
+  assert.equal(response.statusCode, 400);
+});
+
+test("returns a failure when the event cannot be published", async (t) => {
+  const app = await makeApp(t, secret, async () => { throw new Error("Broker unavailable"); });
+  const payload = JSON.stringify(samplePullRequest());
+  const response = await app.inject({ method: "POST", url: "/hooks/github", headers: signedHeaders(payload), payload });
+  assert.equal(response.statusCode, 503);
 });
 
 test("rejects a missing delivery header", async (t) => {

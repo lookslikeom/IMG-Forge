@@ -14,9 +14,11 @@
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
+    "amqplib": "^2.4.5",
     "fastify": "^5.0.0"
   },
   "devDependencies": {
+    "@types/amqplib": "^0.10.8",
     "@types/node": "^22.0.0",
     "typescript": "^5.9.0"
   }
