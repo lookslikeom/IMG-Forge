@@ -135,4 +135,24 @@ The Tracker outbox publisher routes task events to durable queues for their futu
 
 ## Current boundaries
 
-This checkpoint supports the local mentor workflow, including all nine tools. The settings UI, Channel i login, email verification, Chat, GitHub review and automated agents are separate work. The setup page is local. Project listings currently report active projects. The implemented member event is `member.updated`; deactivation and graduation cascades remain open. The current internal connections are for local development.
+This checkpoint supports the local mentor workflow, including all nine tools. The settings UI, Channel i login, email verification, Chat, automated agents, CI and AI review are separate work. The setup page is local. Project listings currently report active projects. The implemented member event is `member.updated`; deactivation and graduation cascades remain open. The current internal connections are for local development.
+
+
+## GitHub review worker (G07)
+
+Configure the installed GitHub App in the shell that runs the review worker. Keep the downloaded PEM outside the Git repository; never commit or paste its contents.
+
+```sh
+export GITHUB_APP_ID="YOUR_APP_ID"
+export GITHUB_APP_PRIVATE_KEY_PATH="$HOME/path/to/your-app.private-key.pem"
+cd services/tracker
+.venv/bin/python manage.py migrate
+# Run each worker in its own terminal with the appropriate environment:
+.venv/bin/python manage.py consume_github_events
+.venv/bin/python manage.py publish_task_events
+.venv/bin/python manage.py consume_review_events
+```
+
+The Gateway also needs a reachable webhook URL and matching `GITHUB_WEBHOOK_SECRET`; the project must have its GitHub repository configured and the App installed there with pull requests read/write permission. Start with a disposable task and draft PR. The review worker uses the latest Tracker task and PR link, then requests a fresh installation token on demand. It never stores the token or PEM in the database. A successful operation is acknowledged only after its processed-event marker has been stored. The local PR state is still updated by GitHub webhooks, not by an optimistic write.
+
+If an API or database operation fails, the review worker stops without acknowledging the delivery. Resolve the configuration/API issue and restart it, allowing RabbitMQ to redeliver. Run one review worker for this checkpoint. Optional PR approval, Actions checks and Gemini reviews are later modules.

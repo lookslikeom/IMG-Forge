@@ -4,9 +4,9 @@ from uuid import uuid4
 
 from django.test import TestCase
 
-from forge.events.v1.events_pb2 import EventEnvelope, GithubPullRequestEvent
+from forge.events.v1.events_pb2 import EventEnvelope, GithubPullRequestEvent, TaskEvent
 from tracker.github_events import apply_github_pull_request, decode_github_pull_request
-from tracker.models import ProcessedEvent, Project, PullRequestLink, Task
+from tracker.models import OutboxEvent, ProcessedEvent, Project, PullRequestLink, Task
 
 
 class GithubEventTests(TestCase):
@@ -37,6 +37,12 @@ class GithubEventTests(TestCase):
         self.assertEqual((link.number, link.head_sha, link.state), (88, "a" * 40, "draft"))
         self.assertEqual(PullRequestLink.objects.count(), 1)
         self.assertEqual(ProcessedEvent.objects.count(), 1)
+        notification = OutboxEvent.objects.get(event_type="task.pull_request_changed")
+        envelope = EventEnvelope.FromString(bytes(notification.envelope))
+        payload = TaskEvent()
+        self.assertTrue(envelope.payload.Unpack(payload))
+        self.assertEqual(payload.task_id, str(self.task.id))
+        self.assertEqual(envelope.correlation_id, str(delivery_id))
 
     def test_new_commit_and_out_of_order_delivery(self):
         self.deliver(self.event())
@@ -81,3 +87,12 @@ class GithubEventTests(TestCase):
         with self.assertRaises(ValueError):
             self.deliver(self.event(head_sha="not-a-sha"))
         self.assertFalse(PullRequestLink.objects.exists())
+
+    def test_failed_review_notification_rolls_back_link_and_marker(self):
+        delivery_id = uuid4()
+        with patch("tracker.github_events.OutboxEvent.objects.create", side_effect=RuntimeError("DB failure")):
+            with self.assertRaises(RuntimeError):
+                self.deliver(self.event(), delivery_id)
+        self.assertFalse(ProcessedEvent.objects.filter(event_id=delivery_id).exists())
+        self.assertFalse(PullRequestLink.objects.exists())
+        self.assertFalse(OutboxEvent.objects.exists())

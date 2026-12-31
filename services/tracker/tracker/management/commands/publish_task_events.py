@@ -17,7 +17,7 @@ EXCHANGE = "forge.events"
 BINDINGS = {
     "forge.chat.tasks": ["task.created", "task.handed_off"],
     "forge.ai.tasks": ["task.created"],
-    "forge.tracker.review": ["task.submitted_for_review", "task.approved"],
+    "forge.tracker.review": ["task.submitted_for_review", "task.approved", "task.pull_request_changed"],
 }
 
 

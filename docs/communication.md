@@ -94,6 +94,7 @@ message EventEnvelope {
 | `task.created` | Tracker → Chat, AI | `task_id, project_id, key`. Prepare the thread and run triage. |
 | `task.handed_off` | Tracker → Chat | `task_id, actor_id, assignee_id, handoff_id`. Refresh the thread. Tracker creates the developer's inbox notice as part of the handoff. |
 | `task.submitted_for_review` | Tracker → Tracker GitHub worker | `task_id, actor_id, review_submission_id`. Start the PR workflow once a linked PR is available. |
+| `task.pull_request_changed` | Tracker → Tracker GitHub worker | `task_id, project_id, key`. Recheck review readiness after a PR is linked or updated. |
 | `task.approved` | Tracker → Tracker GitHub worker | `task_id, actor_id, approve_pr` and the linked PR's repo, number and head SHA when present. Send optional human approval through the App. |
 | `github.pull_request` | Gateway → Tracker | `delivery_id, repo, pr_number, title, branch, head_sha, action, url`. Link the PR and update its state. |
 | `github.check_suite` | Gateway → Tracker | `delivery_id, repo, head_sha, conclusion, url`. Add the check result to the timeline. |
@@ -110,6 +111,6 @@ Chat verifies the Forge token before letting the browser join a channel. The bro
 ## From In Review to Done
 
 1. The developer submits the task. Tracker finds the linked PR by the task key in its title or branch.
-2. Once the task is In Review and the PR is linked, the GitHub App marks a draft PR ready and starts Actions for the PR commit.
-3. Actions runs tests, lint and build. After CI passes, the review job sends the diff and acceptance criteria to GitHub Models and posts a `COMMENT` review with inline findings and a summary. The endpoint and model are configurable through environment variables. GitHub Actions secrets supply the API key.
+2. The Tracker review worker reacts to either the submission or the PR-link notification. Once the task is In Review and a draft PR is linked, the worker signs an App JWT, exchanges it for a repository-scoped installation token, reads the PR through REST, and marks it ready through GraphQL. GitHub reports the new PR state by webhook. Actions triggers are configured in the next module.
+3. Actions runs tests, lint and build. After CI passes, the review job sends the diff and acceptance criteria to the configured Gemini API and posts a `COMMENT` review with inline findings and a summary. The endpoint and model are configurable through environment variables. GitHub Actions secrets supply the API key.
 4. Webhooks add the results and links to the timeline, including failed CI. A mentor approves in Forge to move the task to Done, with the option to approve the PR through the App.

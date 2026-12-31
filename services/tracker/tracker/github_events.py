@@ -1,14 +1,14 @@
 """Apply authenticated GitHub PR events inside Tracker's own database."""
 
 import re
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.db import transaction
 from django.utils.dateparse import parse_datetime
 
-from forge.events.v1.events_pb2 import EventEnvelope, GithubPullRequestEvent
+from forge.events.v1.events_pb2 import EventEnvelope, GithubPullRequestEvent, TaskEvent
 from tracker.github_links import extract_task_key, find_project_by_repository
-from tracker.models import ProcessedEvent, PullRequestLink, Task
+from tracker.models import OutboxEvent, ProcessedEvent, PullRequestLink, Task
 
 
 def decode_github_pull_request(body):
@@ -74,4 +74,20 @@ def apply_github_pull_request(delivery_id, event, updated_at):
         "github_updated_at": updated_at,
     }
     PullRequestLink.objects.update_or_create(task=task, defaults=values)
+    # This second trigger handles a PR arriving after the task entered In Review.
+    # Commit the notification alongside the link and delivery marker.
+    payload = TaskEvent(
+        task_id=str(task.id), project_id=str(task.project_id),
+        key=f"{project.key}-{task.number}",
+    )
+    notification = EventEnvelope(
+        event_id=str(uuid4()), event_type="task.pull_request_changed", schema_version=1,
+        subject_id=str(task.id), correlation_id=str(delivery_id),
+    )
+    notification.occurred_at.GetCurrentTime()
+    notification.payload.Pack(payload)
+    OutboxEvent.objects.create(
+        event_id=notification.event_id, event_type=notification.event_type,
+        envelope=notification.SerializeToString(),
+    )
     return "updated" if link is not None else "linked"
