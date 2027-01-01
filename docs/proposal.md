@@ -28,9 +28,9 @@ Identity uses Kotlin and Spring Boot 4.2.1. Tracker uses Python, Django 5.2 view
 ### GitHub review
 
 - The task key in the PR title or branch links it to Forge. On submission, the GitHub App marks the linked draft PR ready.
-- GitHub Actions runs tests, lint and build. The review job uses GitHub Models to check the diff against the task's acceptance criteria and post inline comments and a summary. Webhooks bring the results and links back to the timeline.
+- GitHub Actions runs tests, lint and build. The review job uses the Gemini API to check the diff against the task's acceptance criteria and post inline comments and a summary. Webhooks bring the results and links back to the timeline.
 - The review job reads the model endpoint and model name from environment variables and the API key from GitHub Actions secrets. This lets us switch providers while keeping the review workflow and task timeline intact.
-- A mentor approves in Forge to move the task to Done and can request PR approval through the App. People decide when to approve and merge.
+- A mentor approves in Forge to move the task to Done. GitHub PR approval and merging remain explicitly human decisions.
 
 ### MCP and agents
 

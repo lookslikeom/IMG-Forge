@@ -4,6 +4,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import {
   normalizePullRequest, PR_ACTIONS, publishGithubPullRequest, type GithubPullRequestDelivery,
+  normalizeReviewResult, publishGithubReviewResult, type GithubReviewResultDelivery,
 } from "./github_events.js";
 
 export function verifyGithubSignature(body: Buffer, signature: unknown, secret: string): boolean {
@@ -19,10 +20,12 @@ export function verifyGithubSignature(body: Buffer, signature: unknown, secret: 
 
 export async function registerGithubWebhookRoutes(
   app: FastifyInstance,
-  options: { webhookSecret?: string; publishPullRequest?: (delivery: GithubPullRequestDelivery) => Promise<void> },
+  options: { webhookSecret?: string; publishPullRequest?: (delivery: GithubPullRequestDelivery) => Promise<void>;
+    publishReviewResult?: (delivery: GithubReviewResultDelivery) => Promise<void> },
 ) {
   const secret = options.webhookSecret ?? process.env.GITHUB_WEBHOOK_SECRET;
   const publish = options.publishPullRequest ?? publishGithubPullRequest;
+  const publishResult = options.publishReviewResult ?? publishGithubReviewResult;
 
   // Preserve the original bytes inside this plugin for signature verification.
   app.removeContentTypeParser("application/json");
@@ -81,6 +84,23 @@ export async function registerGithubWebhookRoutes(
       } catch {
         request.log.error(metadata, "Could not publish GitHub pull request event");
         return reply.code(503).send({ error: "GitHub event broker unavailable." });
+      }
+    }
+
+    if (event === "workflow_run" || event === "pull_request_review") {
+      let result: GithubReviewResultDelivery | null;
+      try {
+        result = normalizeReviewResult(deliveryId, event, payload);
+      } catch {
+        return reply.code(400).send({ error: "Invalid GitHub review result payload." });
+      }
+      if (result) {
+        try {
+          await publishResult(result);
+        } catch {
+          request.log.error(metadata, "Could not publish GitHub review result");
+          return reply.code(503).send({ error: "GitHub event broker unavailable." });
+        }
       }
     }
 

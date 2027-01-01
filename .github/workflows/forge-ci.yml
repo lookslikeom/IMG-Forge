@@ -1,0 +1,83 @@
+name: Forge CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  push:
+    branches: [main]
+
+# Pull-request code is untrusted. No API secrets, no write token.
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tracker:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/tracker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: pip install -r requirements.txt ruff==0.11.13
+      - name: Lint Python
+        run: ruff check --select E9,F63,F7,F82 tracker tracker_config ../../.github/scripts
+      - name: Compile Python
+        run: python -m compileall -q tracker tracker_config
+      - name: Check migrations
+        run: python manage.py makemigrations --check --dry-run --settings=tracker_config.ci_settings
+      - name: Tracker tests
+        run: python manage.py test tracker.tests --settings=tracker_config.ci_settings
+      - name: Review script tests
+        run: python -m unittest discover -s ../../.github/scripts -p 'test_*.py'
+
+  node:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        service: [gateway, ai]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Type check and build
+        run: npm run build
+      - name: Tests
+        run: node --test tests/*.test.mjs
+
+  identity:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/identity
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test and build Identity
+        run: bash ./gradlew test bootJar --no-daemon

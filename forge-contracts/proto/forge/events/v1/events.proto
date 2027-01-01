@@ -31,6 +31,21 @@ message GithubPullRequestEvent {
   string updated_at = 9;
 }
 
+// CI and advisory review evidence normalized from signed GitHub webhooks.
+message GithubReviewResultEvent {
+  string repo = 1;
+  uint32 pr_number = 2; // zero when GitHub omits the PR association
+  string head_sha = 3;
+  string kind = 4; // ci or review
+  string external_id = 5; // run ID or review ID (decimal)
+  uint32 run_attempt = 6;
+  string conclusion = 7;
+  string summary = 8;
+  string url = 9;
+  string ci_run_id = 10;
+  string proof = 11; // HMAC from trusted review workflow (review only)
+}
+
 message EventEnvelope {
   // The event ID identifies one change. The correlation ID ties related changes to a request.
   string event_id = 1;

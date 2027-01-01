@@ -148,7 +148,8 @@ class InboxNotice(models.Model):
 class TimelineEntry(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="timeline")
-    actor_id = models.UUIDField()
+    # GitHub system evidence has no human actor; normal task actions retain their member UUID.
+    actor_id = models.UUIDField(null=True, blank=True)
     kind = models.CharField(max_length=40)
     details = models.JSONField()
     source_url = models.TextField()
@@ -157,6 +158,11 @@ class TimelineEntry(models.Model):
 
     class Meta:
         db_table = "timeline_entries"
+        constraints = [models.UniqueConstraint(
+            fields=["task", "kind", "correlation_id"],
+            condition=models.Q(kind__in=["github.ci_completed", "github.ai_review"]),
+            name="unique_github_timeline_result",
+        )]
         ordering = ["occurred_at", "id"]
 
 
@@ -208,3 +214,18 @@ class ProcessedEvent(models.Model):
 
     class Meta:
         db_table = "processed_event"
+
+
+class PendingGithubResult(models.Model):
+    """Evidence received before its PR link; resolve when the link arrives."""
+
+    delivery_id = models.UUIDField(primary_key=True)
+    repo = models.CharField(max_length=255)
+    pr_number = models.PositiveIntegerField()
+    head_sha = models.CharField(max_length=64)
+    payload = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "pending_github_results"
+        indexes = [models.Index(fields=["repo", "pr_number", "head_sha"], name="pending_github_reference")]

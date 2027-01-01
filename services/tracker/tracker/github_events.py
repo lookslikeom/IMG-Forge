@@ -8,6 +8,7 @@ from django.utils.dateparse import parse_datetime
 
 from forge.events.v1.events_pb2 import EventEnvelope, GithubPullRequestEvent, TaskEvent
 from tracker.github_links import extract_task_key, find_project_by_repository
+from tracker.github_results import reconcile_pending_results
 from tracker.models import OutboxEvent, ProcessedEvent, PullRequestLink, Task
 
 
@@ -73,7 +74,8 @@ def apply_github_pull_request(delivery_id, event, updated_at):
         "head_sha": event.head_sha, "state": event.state,
         "github_updated_at": updated_at,
     }
-    PullRequestLink.objects.update_or_create(task=task, defaults=values)
+    saved_link, _ = PullRequestLink.objects.update_or_create(task=task, defaults=values)
+    reconcile_pending_results(saved_link)
     # This second trigger handles a PR arriving after the task entered In Review.
     # Commit the notification alongside the link and delivery marker.
     payload = TaskEvent(

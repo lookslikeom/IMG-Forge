@@ -55,3 +55,7 @@ These JSON files use a format that excludes comments.
 ### Example data
 
 The `seed_tracker` and `seed-members` commands create sample records for demonstrations. The task APIs look up the project and task supplied by the caller. The `demo_member_event` command uses a sample card in a temporary queue.
+
+## GitHub review
+
+The draft-PR → CI → Gemini advisory review → Forge timeline pipeline is implemented. See [GitHub review setup and verification](docs/github-review.md) for the protected environment, App subscriptions, migration and demo. A mentor remains responsible for approval.

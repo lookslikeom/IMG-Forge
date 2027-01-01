@@ -185,6 +185,25 @@ class GithubAppClientTests(SimpleTestCase):
         self.assertEqual(self.client.mark_ready("img/chakra", 88, "a" * 40), "waiting for current head")
         self.assertEqual(self.send.call_count, 3)
 
+    def test_ready_pr_wrong_sha_is_not_treated_as_current(self):
+        self.responses(pr={**self.pr, "draft": False, "head": {"sha": "b" * 40}})
+        self.assertEqual(self.client.mark_ready("img/chakra", 88, "a" * 40), "waiting for current head")
+
+    def test_dispatch_review_for_already_ready_pr(self):
+        self.send.side_effect = [
+            {"id": 123}, {"token": "test-installation-token"},
+            {"workflow_runs": [{"id": 456, "head_sha": "a" * 40, "status": "completed",
+                                "event": "pull_request", "conclusion": "success",
+                                "pull_requests": [{"number": 88}]}]},
+            {"default_branch": "main"}, {},
+        ]
+        self.assertEqual(self.client.dispatch_ready_review("img/chakra", 88, "a" * 40),
+                         "dispatched ready PR review")
+        self.assertEqual(self.send.call_args.args, (
+            "POST", "/repos/img/chakra/actions/workflows/forge-review.yml/dispatches",
+            "test-installation-token", {"ref": "main", "inputs": {"ci_run_id": "456"}},
+        ))
+
     def test_graphql_errors_are_not_success(self):
         self.responses(result={"errors": [{"message": "Forbidden"}]})
         with self.assertRaises(GithubAppError):

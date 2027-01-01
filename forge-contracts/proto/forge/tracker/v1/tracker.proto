@@ -186,7 +186,24 @@ message HandoffRequest {
   optional uint64 expected_version = 4;
 }
 
+// Dedicated, read-only CI credential returns only data needed for one exact PR revision.
+message ReviewInputRequest {
+  string repo = 1;
+  uint32 pr_number = 2;
+  string head_sha = 3;
+}
+message ReviewInput {
+  string task_key = 1;
+  string title = 2;
+  string description_md = 3;
+  string acceptance_criteria_md = 4;
+  uint32 pr_number = 5;
+  string head_sha = 6;
+  uint64 task_version = 7;
+}
+
 service TrackerService {
+  rpc GetReviewInput(ReviewInputRequest) returns (ReviewInput);
   rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
   rpc SearchTasks(SearchTasksRequest) returns (SearchTasksResponse);
   rpc AddComment(AddCommentRequest) returns (Comment);

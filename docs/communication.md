@@ -16,7 +16,7 @@ Calls carry `x-correlation-id` and authenticate with the member's token or the c
 | Gateway | `SignInPassword(email, password)` | `Session` |
 | Gateway | `Refresh(refresh_token)` / `SignOut(refresh_token)` | `Session` / `Empty` |
 | All token verifiers | `GetSigningKeys()` | `{public_jwks}` |
-| AI/MCP and review job | `ExchangeCredential(credential, requested_scopes[])` | `AccessToken` |
+| AI/MCP | `ExchangeCredential(credential, requested_scopes[])` | `AccessToken` |
 | Tracker and Chat | `BatchGetMembers(member_ids[])` | `{cards[], missing_ids[]}` |
 | Tracker and Chat | `ListChangedMembers(since?, cursor?)` | `{cards[], next_cursor?}` |
 | Gateway | `SearchMembers(query, cursor?)` | `{cards[], next_cursor?}` |
@@ -111,6 +111,8 @@ Chat verifies the Forge token before letting the browser join a channel. The bro
 ## From In Review to Done
 
 1. The developer submits the task. Tracker finds the linked PR by the task key in its title or branch.
-2. The Tracker review worker reacts to either the submission or the PR-link notification. Once the task is In Review and a draft PR is linked, the worker signs an App JWT, exchanges it for a repository-scoped installation token, reads the PR through REST, and marks it ready through GraphQL. GitHub reports the new PR state by webhook. Actions triggers are configured in the next module.
-3. Actions runs tests, lint and build. After CI passes, the review job sends the diff and acceptance criteria to the configured Gemini API and posts a `COMMENT` review with inline findings and a summary. The endpoint and model are configurable through environment variables. GitHub Actions secrets supply the API key.
+2. The Tracker review worker reacts to either the submission or the PR-link notification. Once the task is In Review and a draft PR is linked, the worker signs an App JWT, exchanges it for a repository-scoped installation token, reads the PR through REST, and marks it ready through GraphQL. GitHub reports the new PR state by webhook. The ready_for_review event triggers Forge CI.
+3. Actions runs tests, lint and build. After CI completes, the trusted review job sends the diff and acceptance criteria to the configured Gemini API and posts a `COMMENT` review with inline findings and a summary. The endpoint and model are configurable through environment variables. GitHub Actions secrets supply the API key.
 4. Webhooks add the results and links to the timeline, including failed CI. A mentor approves in Forge to move the task to Done, with the option to approve the PR through the App.
+
+The trusted review workflow reads criteria via the scoped Gateway `GET /integrations/github/review-input` → Tracker `GetReviewInput` RPC (not an unrestricted user credential). Signed `workflow_run` and `pull_request_review` deliveries become typed `github.review_result` Protobuf events. See [GitHub review](github-review.md) for setup and exact evidence handling.

@@ -1,0 +1,50 @@
+name: Forge Gemini Review
+
+# This workflow runs from the default branch, after the untrusted CI run.
+# Never checkout a PR ref, download its artifacts, or restore its caches here.
+on:
+  workflow_run:
+    workflows: ["Forge CI"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      ci_run_id:
+        description: "Completed Forge CI pull-request run ID (retry review)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+concurrency:
+  group: forge-review-${{ github.event.workflow_run.id || inputs.ci_run_id }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Configure this environment to allow deployments from the default branch ONLY.
+    environment: forge-review
+    steps:
+      - name: Checkout trusted default-branch workflow code
+        # actions/checkout v4.2.2, pinned to its reviewed commit.
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Review exact PR revision with Gemini
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORGE_URL: ${{ vars.FORGE_URL }}
+          FORGE_REVIEW_TOKEN: ${{ secrets.FORGE_REVIEW_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_API_ENDPOINT: ${{ vars.GEMINI_API_ENDPOINT }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id || inputs.ci_run_id }}
+        run: python3 .github/scripts/gemini_review.py

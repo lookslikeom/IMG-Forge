@@ -14,6 +14,7 @@ from tracker.member_events import save_if_newer
 from tracker.membership_service import MembershipError, lookup_member_cards
 from tracker.models import MemberCache, PullRequestLink
 from tracker.permissions import can_manage_tasks
+from tracker.review_input import get_review_input
 from tracker.task_events import task_url
 from tracker.task_service import (
     TaskError, add_comment, create_task, get_task, list_tasks, manageable_projects, update_task,
@@ -118,11 +119,21 @@ def _detail(task, claims):
         comments = comments.filter(visibility="public")
         timeline = timeline.exclude(kind="comment.added", details__visibility="internal")
     result.comments.extend(_comment(comment) for comment in comments)
+    # Mark evidence against the current pull request SHA when reading, not when it arrives.
+    pr = getattr(task, "pull_request", None)
     for entry in timeline:
+        details = dict(entry.details)
+        if entry.kind in ("github.ci_completed", "github.ai_review"):
+            details["current_head"] = bool(
+                pr and pr.repo.lower() == (task.project.github_repo or "").lower()
+                and details.get("repo") == pr.repo.lower()
+                and details.get("pr_number") == pr.number
+                and details.get("head_sha") == pr.head_sha
+            )
         result.timeline.add(
-            entry_id=str(entry.id), actor_id=str(entry.actor_id), kind=entry.kind,
+            entry_id=str(entry.id), actor_id=str(entry.actor_id) if entry.actor_id else "", kind=entry.kind,
             occurred_at=entry.occurred_at.isoformat(), source_url=entry.source_url,
-            correlation_id=entry.correlation_id, details_json=json.dumps(entry.details),
+            correlation_id=entry.correlation_id, details_json=json.dumps(details),
         )
     try:
         pr = task.pull_request
@@ -149,6 +160,20 @@ def _page(rows, request, response):
 
 # Each RPC translates its input into arguments for the shared task service.
 class TrackerGrpcService(tracker_pb2_grpc.TrackerServiceServicer):
+    # Deliberately not a user RPC: a workflow token can read only this narrow projection.
+    def GetReviewInput(self, request, context):
+        close_old_connections()
+        try:
+            values = [value for key, value in context.invocation_metadata() if key == "authorization"]
+            authorization = values[0] if len(values) == 1 else ""
+            return tracker_pb2.ReviewInput(**get_review_input(
+                authorization, request.repo, request.pr_number, request.head_sha,
+            ))
+        except TaskError as error:
+            context.abort(grpc.StatusCode[error.code], str(error))
+        finally:
+            close_old_connections()
+
     @authenticated_rpc
     def GetTask(self, request, context, claims):
         return _detail(get_task(claims, **_reference(request, "task_ref")), claims)

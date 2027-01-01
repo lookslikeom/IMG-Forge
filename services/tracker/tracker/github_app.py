@@ -57,7 +57,7 @@ def request_json(method, path, token, payload=None):
     )
     try:
         with build_opener(NoRedirect()).open(request, timeout=10) as response:
-            result = json.load(response)
+            result = {} if response.status == 204 else json.load(response)
     except HTTPError as error:
         # Status is useful for diagnostics; don't log credentials or API response bodies.
         error.close()
@@ -87,7 +87,7 @@ class GithubAppClient:
             raise GithubAppError("Could not read the configured GitHub App private key.") from None
         return cls(app_id, private_key)
 
-    def installation_token(self, repo):
+    def installation_token(self, repo, permissions=None):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
             raise GithubAppError("Invalid repository name.")
         owner, name = repo.split("/")
@@ -104,7 +104,7 @@ class GithubAppClient:
         # Exchange the App JWT for a fresh, repository-scoped installation token.
         result = self.send(
             "POST", f"/app/installations/{installation_id}/access_tokens", app_jwt,
-            {"repositories": [name], "permissions": {"pull_requests": "write"}},
+            {"repositories": [name], "permissions": permissions or {"pull_requests": "write"}},
         )
         token = result.get("token")
         if not isinstance(token, str) or not token:
@@ -120,14 +120,14 @@ class GithubAppClient:
             return "PR closed"
         if pr.get("state") != "open" or not isinstance(pr.get("draft"), bool):
             raise GithubAppError("GitHub returned an unexpected pull request state.")
-        if not pr["draft"]:
-            return "already ready"
         head = pr.get("head")
         if not isinstance(head, dict) or not isinstance(head.get("sha"), str):
             raise GithubAppError("GitHub did not return the PR head SHA.")
         if head["sha"] != expected_head_sha:
             # A later synchronize webhook will update the link and trigger a fresh check.
             return "waiting for current head"
+        if not pr["draft"]:
+            return "already ready"
         node_id = pr.get("node_id")
         if not isinstance(node_id, str) or not node_id:
             raise GithubAppError("GitHub did not return a PR node ID.")
@@ -145,3 +145,29 @@ class GithubAppClient:
         if not ready:
             raise GithubAppError("GitHub did not confirm that the PR is ready.")
         return "marked ready"
+
+
+    def dispatch_ready_review(self, repo, pr_number, head_sha):
+        """Optional recovery for PRs whose CI finished before the Forge submission."""
+        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head_sha) or type(pr_number) is not int or pr_number < 1:
+            raise GithubAppError("Invalid review reference.")
+        token = self.installation_token(repo, {"pull_requests": "read", "actions": "write"})
+        runs = self.send("GET", f"/repos/{repo}/actions/workflows/forge-ci.yml/runs"
+                         f"?event=pull_request&head_sha={head_sha}&status=completed&per_page=30", token)
+        for run in runs.get("workflow_runs", []):
+            if (run.get("head_sha") != head_sha or run.get("event") != "pull_request"
+                    or run.get("status") != "completed" or type(run.get("id")) is not int
+                    or run.get("conclusion") not in ("success", "failure", "timed_out", "neutral", "action_required")):
+                continue
+            prs = run.get("pull_requests", [])
+            if prs and (len(prs) != 1 or prs[0].get("number") != pr_number):
+                continue
+            metadata = self.send("GET", f"/repos/{repo}", token)
+            branch = metadata.get("default_branch")
+            if not isinstance(branch, str) or not branch:
+                raise GithubAppError("GitHub did not return the default branch.")
+            # The trusted workflow verifies the CI run, PR, task, and duplicate marker again.
+            self.send("POST", f"/repos/{repo}/actions/workflows/forge-review.yml/dispatches",
+                      token, {"ref": branch, "inputs": {"ci_run_id": str(run["id"])}})
+            return "dispatched ready PR review"
+        return "waiting for CI"

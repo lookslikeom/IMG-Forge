@@ -172,3 +172,75 @@ test("preserves ordinary JSON parsing outside the webhook plugin", async (t) => 
   });
   assert.deepEqual(response.json(), { body: { title: "CHK-144" } });
 });
+
+function ciResult() {
+  return {
+    action: "completed", repository: { id: 12, full_name: "img/chakra" },
+    workflow_run: {
+      id: 123, run_attempt: 2, name: "Forge CI", path: ".github/workflows/forge-ci.yml",
+      event: "pull_request", status: "completed", conclusion: "failure", head_sha: "a".repeat(40),
+      pull_requests: [{ number: 88, head: { sha: "a".repeat(40) }, base: { repo: { id: 12 } } }],
+    },
+  };
+}
+
+async function resultApp(t, publishReviewResult) {
+  const app = Fastify();
+  await app.register(registerGithubWebhookRoutes, { webhookSecret: secret, publishReviewResult });
+  t.after(() => app.close());
+  return app;
+}
+
+async function deliverResult(app, event, data, unsigned = false) {
+  const payload = JSON.stringify(data);
+  const headers = { ...signedHeaders(payload), "x-github-event": event };
+  if (unsigned) delete headers["x-hub-signature-256"];
+  return app.inject({ method: "POST", url: "/hooks/github", headers, payload });
+}
+
+test("signed CI result is forwarded with the exact run attempt and head", async (t) => {
+  const published = [];
+  const app = await resultApp(t, async (event) => published.push(event));
+  assert.equal((await deliverResult(app, "workflow_run", ciResult())).statusCode, 200);
+  assert.equal(published.length, 1);
+  assert.deepEqual(published[0], {
+    delivery_id: deliveryId, repo: "img/chakra", pr_number: 88, head_sha: "a".repeat(40), kind: "ci",
+    external_id: "123", run_attempt: 2, conclusion: "failure", summary: "",
+    url: "https://github.com/img/chakra/actions/runs/123/attempts/2", ci_run_id: "123", proof: "",
+  });
+});
+
+test("signed fork CI with no PR list uses the SHA-only reference; unrelated workflows ignored", async (t) => {
+  const published = [];
+  const app = await resultApp(t, async (event) => published.push(event));
+  const data = ciResult();
+  data.workflow_run.pull_requests = [];
+  assert.equal((await deliverResult(app, "workflow_run", data)).statusCode, 200);
+  assert.equal(published[0].pr_number, 0);
+  data.workflow_run.name = "Other Workflow";
+  assert.equal((await deliverResult(app, "workflow_run", data)).statusCode, 200);
+  assert.equal(published.length, 1);
+});
+
+test("review webhook forwards only a marked Actions comment with exact commit", async (t) => {
+  const published = [];
+  const app = await resultApp(t, async (event) => published.push(event));
+  const data = {
+    action: "submitted", repository: { full_name: "img/chakra" }, pull_request: { number: 88 },
+    review: { id: 456, state: "commented", commit_id: "a".repeat(40), user: { login: "github-actions[bot]" },
+      body: `<!-- forge-review:v1 ci=123 attempt=2 sig=${"b".repeat(64)} -->\nReview summary` },
+  };
+  assert.equal((await deliverResult(app, "pull_request_review", data)).statusCode, 200);
+  assert.equal(published[0].kind, "review");
+  assert.equal(published[0].summary, "Review summary");
+  assert.equal(published[0].ci_run_id, "123");
+  data.review.user.login = "human";
+  assert.equal((await deliverResult(app, "pull_request_review", data)).statusCode, 200);
+  assert.equal(published.length, 1);
+});
+
+test("review result webhook verifies raw HMAC before publishing and reports broker failure", async (t) => {
+  const app = await resultApp(t, async () => { throw new Error("Broker unavailable"); });
+  assert.equal((await deliverResult(app, "workflow_run", ciResult(), true)).statusCode, 401);
+  assert.equal((await deliverResult(app, "workflow_run", ciResult())).statusCode, 503);
+});

@@ -1,5 +1,6 @@
 """Reconcile Forge's review intent with the linked GitHub pull request."""
 
+import os
 from uuid import UUID
 
 from forge.events.v1.events_pb2 import EventEnvelope, TaskEvent
@@ -25,7 +26,8 @@ def process_review_event(event_id, event_type, task_id, project_id, client_facto
     if ProcessedEvent.objects.filter(event_id=event_id).exists():
         return "duplicate"
     if event_type == "task.approved":
-        # Explicit PR approval is a later module, and isn't enabled in G07.
+        # Human approval in Tracker is already authoritative. An advisory bot
+        # must not submit an APPROVE review or merge. GitHub approval stays human.
         outcome = "approval not enabled"
     elif event_type in ("task.submitted_for_review", "task.pull_request_changed"):
         # Read the current persisted state rather than trusting an old event snapshot.
@@ -46,6 +48,11 @@ def process_review_event(event_id, event_type, task_id, project_id, client_facto
                 # Don't hold a database transaction open during a remote API call.
                 client = (client_factory or GithubAppClient.from_environment)()
                 outcome = client.mark_ready(link.repo, link.number, link.head_sha)
+                # Normal draft -> ready triggers CI automatically. If a ready PR
+                # finished CI before submission, optionally dispatch the trusted
+                # review workflow for that existing CI attempt. It deduplicates.
+                if outcome == "already ready" and os.environ.get("FORGE_REVIEW_DISPATCH_READY") == "1":
+                    outcome = client.dispatch_ready_review(link.repo, link.number, link.head_sha)
     else:
         raise ValueError("Unsupported review event.")
 

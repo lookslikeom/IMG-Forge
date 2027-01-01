@@ -35,6 +35,11 @@ class TrackerServiceStub:
         Args:
             channel: A grpc.Channel.
         """
+        self.GetReviewInput = channel.unary_unary(
+                '/forge.tracker.v1.TrackerService/GetReviewInput',
+                request_serializer=forge_dot_tracker_dot_v1_dot_tracker__pb2.ReviewInputRequest.SerializeToString,
+                response_deserializer=forge_dot_tracker_dot_v1_dot_tracker__pb2.ReviewInput.FromString,
+                _registered_method=True)
         self.ListProjects = channel.unary_unary(
                 '/forge.tracker.v1.TrackerService/ListProjects',
                 request_serializer=forge_dot_tracker_dot_v1_dot_tracker__pb2.ListProjectsRequest.SerializeToString,
@@ -85,6 +90,12 @@ class TrackerServiceStub:
 class TrackerServiceServicer:
     """These methods are available to clients through Tracker's gRPC server.
     """
+
+    def GetReviewInput(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
 
     def ListProjects(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -143,6 +154,11 @@ class TrackerServiceServicer:
 
 def add_TrackerServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
+            'GetReviewInput': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetReviewInput,
+                    request_deserializer=forge_dot_tracker_dot_v1_dot_tracker__pb2.ReviewInputRequest.FromString,
+                    response_serializer=forge_dot_tracker_dot_v1_dot_tracker__pb2.ReviewInput.SerializeToString,
+            ),
             'ListProjects': grpc.unary_unary_rpc_method_handler(
                     servicer.ListProjects,
                     request_deserializer=forge_dot_tracker_dot_v1_dot_tracker__pb2.ListProjectsRequest.FromString,
@@ -199,6 +215,33 @@ def add_TrackerServiceServicer_to_server(servicer, server):
 class TrackerService:
     """These methods are available to clients through Tracker's gRPC server.
     """
+
+    @staticmethod
+    def GetReviewInput(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/forge.tracker.v1.TrackerService/GetReviewInput',
+            forge_dot_tracker_dot_v1_dot_tracker__pb2.ReviewInputRequest.SerializeToString,
+            forge_dot_tracker_dot_v1_dot_tracker__pb2.ReviewInput.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
 
     @staticmethod
     def ListProjects(request,

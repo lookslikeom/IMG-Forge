@@ -9,6 +9,7 @@ import type { ListTasksResponse__Output } from "./generated/forge/tracker/v1/Lis
 import type { TaskMutation__Output } from "./generated/forge/tracker/v1/TaskMutation.js";
 import type { CreateTaskRequest } from "./generated/forge/tracker/v1/CreateTaskRequest.js";
 import type { UpdateTaskRequest } from "./generated/forge/tracker/v1/UpdateTaskRequest.js";
+import type { ReviewInput__Output } from "./generated/forge/tracker/v1/ReviewInput.js";
 import type { MoveTaskRequest } from "./generated/forge/tracker/v1/MoveTaskRequest.js";
 
 const protoPath = fileURLToPath(
@@ -50,6 +51,13 @@ export function createTrackerClient() {
 
   return {
     close: () => client.close(),
+    getReviewInput(repo: string, prNumber: number, headSha: string, authorization: string, correlationId: string) {
+      return call<ReviewInput__Output>(
+        (metadata, options, done) => client.GetReviewInput(
+          { repo, pr_number: prNumber, head_sha: headSha }, metadata, options, done),
+        authorization, correlationId
+      );
+    },
     getTaskFromTracker(taskKey: string, authorization: string, correlationId: string) {
       return call<TaskDetail__Output>(
         (metadata, options, done) => client.GetTask({ task_key: taskKey }, metadata, options, done),

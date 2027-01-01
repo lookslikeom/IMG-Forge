@@ -97,7 +97,7 @@ Try these instructions in the assistant.
 3. Hand the new task to member `550e8400-e29b-41d4-a716-446655440001` with the note “Check the task workflow”. Use the version from the read.
 4. Move the task to Todo and set High priority. Use its latest version. Add a public comment and read the timeline.
 
-The `get_task` tool returns the stored task, comments, timeline and any linked PR. The `review_task` prompt accepts the task UUID and gathers review context. The project may have no linked PR yet. The GitHub review integration belongs to the next checkpoint.
+The `get_task` tool returns the stored task, comments, timeline and any linked PR. The `review_task` prompt accepts the task UUID and gathers review context. The project may have no linked PR yet. See [GitHub review](github-review.md) for CI and Gemini integration.
 
 To revoke the demonstration PAT, use the same member and private file.
 
@@ -155,4 +155,4 @@ cd services/tracker
 
 The Gateway also needs a reachable webhook URL and matching `GITHUB_WEBHOOK_SECRET`; the project must have its GitHub repository configured and the App installed there with pull requests read/write permission. Start with a disposable task and draft PR. The review worker uses the latest Tracker task and PR link, then requests a fresh installation token on demand. It never stores the token or PEM in the database. A successful operation is acknowledged only after its processed-event marker has been stored. The local PR state is still updated by GitHub webhooks, not by an optimistic write.
 
-If an API or database operation fails, the review worker stops without acknowledging the delivery. Resolve the configuration/API issue and restart it, allowing RabbitMQ to redeliver. Run one review worker for this checkpoint. Optional PR approval, Actions checks and Gemini reviews are later modules.
+If an API or database operation fails, the review worker stops without acknowledging the delivery. Resolve the configuration/API issue and restart it, allowing RabbitMQ to redeliver. Run one review worker for this checkpoint. CI and Gemini review setup is documented in [GitHub review](github-review.md). GitHub PR approval and merging remain human decisions.
